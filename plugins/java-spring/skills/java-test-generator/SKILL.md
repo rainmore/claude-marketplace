@@ -1,7 +1,6 @@
 ---
 name: java-test-generator
-description: Generate comprehensive unit tests for Java classes following project testing patterns with Mockito and AssertJ. Use when asked to create tests, generate test cases, or add test coverage.
-disable-model-invocation: false
+description: Generate a complete JUnit 5 + Mockito + AssertJ unit test class for an existing Java class — reads the class, covers every public method (happy path, edge, error), uses parameterized tests for repeated shapes, and applies the java-unit-tests rules. Use when asked to generate tests, write tests for a class, or add test coverage.
 ---
 
 # Java Test Generator
@@ -31,7 +30,7 @@ Before generating tests:
 Generate tests following this structure:
 
 ```java
-package com.macquarie.bfs.integration.trust.originations.workflow.[package];
+package com.example.app.[feature].service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -73,8 +72,6 @@ class [ClassName]Test {
     void setUp() {
         classUnderTest = new [ClassName](dependencyOne, dependencyTwo);
     }
-
-    // Test methods here
 }
 ```
 
@@ -93,18 +90,21 @@ explanation — a separate display string is redundant and drifts out of sync
 with the method name over time. Existing `@DisplayName` in the file you are
 editing is legacy: remove it rather than matching it.
 
-`// Given` / `// When` / `// Then` comments are **optional**. Use them when a test's setup is
-  long enough that the phases aren't obvious; leave them out when blank lines already separate
-  arrange, act and assert. Never write an empty `// Given` just to have the set. Put the effort into a name that's
-descriptive on its own instead of adding an annotation on top of it.
+**Do not write comments** — no `// Given` / `// When` / `// Then`, no Javadoc, no explanation of a
+stub. Separate arrange, act and assert with blank lines, and put the effort into a name that's
+descriptive on its own. All rules from `java-unit-tests` apply.
+
+Don't:
 
 ```java
-// ❌ Don't
 @Test
 @DisplayName("should return the expected result when the input is valid")
 void methodName_shouldReturnExpectedResult_whenValidInput() { ... }
+```
 
-// ✅ Do
+Do:
+
+```java
 @Test
 void methodName_shouldReturnExpectedResult_whenValidInput() { ... }
 ```
@@ -114,15 +114,12 @@ void methodName_shouldReturnExpectedResult_whenValidInput() { ... }
 ```java
 @Test
 void methodName_shouldReturnExpectedResult_whenValidInput() {
-    // Given
     var input = createTestInput();
     var expectedValue = "expected";
     when(dependency.method(any())).thenReturn(expectedValue);
 
-    // When
     var result = classUnderTest.methodName(input);
 
-    // Then
     assertThat(result)
         .isNotNull()
         .satisfies(r -> {
@@ -150,10 +147,8 @@ For tests with identical structure but different input values, use `@Parameteriz
 @ParameterizedTest
 @ValueSource(strings = {"value1", "value2", "value3"})
 void methodName_shouldReturnTrue_whenInputMatches(String input) {
-    // When
     var result = classUnderTest.methodName(input);
 
-    // Then
     assertThat(result).isTrue();
 }
 ```
@@ -167,10 +162,8 @@ void methodName_shouldReturnTrue_whenInputMatches(String input) {
     "5, false"
 })
 void methodName_shouldValidateRange_whenInputProvided(int value, boolean expected) {
-    // When
     boolean result = classUnderTest.isValidRange(value);
 
-    // Then
     assertThat(result).isEqualTo(expected);
 }
 ```
@@ -180,10 +173,8 @@ void methodName_shouldValidateRange_whenInputProvided(int value, boolean expecte
 @ParameterizedTest
 @MethodSource("provideTestCases")
 void methodName_shouldProcessInput_whenCalled(TestInput input, TestOutput expected) {
-    // When
     var result = classUnderTest.process(input);
 
-    // Then
     assertThat(result).isEqualTo(expected);
 }
 
@@ -237,12 +228,10 @@ For each public method, generate tests for:
 Use fluent AssertJ assertions:
 
 ```java
-// Basic
 assertThat(result).isNotNull();
 assertThat(result).isEqualTo(expected);
 assertThat(result).isSameAs(sameObject);
 
-// Fluent chaining
 assertThat(result)
     .isNotNull()
     .satisfies(r -> {
@@ -250,20 +239,17 @@ assertThat(result)
         assertThat(r.getField2()).isNotEmpty();
     });
 
-// Exceptions
 assertThatThrownBy(() -> service.method())
     .isInstanceOf(ExpectedException.class)
     .hasMessage("Expected message")
     .isSameAs(thrownException);
 
-// Collections
 assertThat(list)
     .isNotEmpty()
     .hasSize(3)
     .extracting(Item::getName)
     .containsExactly("name1", "name2", "name3");
 
-// Optional
 assertThat(optional)
     .isPresent()
     .get()
@@ -291,7 +277,6 @@ verify(mock, atLeastOnce()).method(any());
 @Captor
 private ArgumentCaptor<ArgumentType> captor;
 
-// In test
 verify(mock).method(captor.capture());
 assertThat(captor.getValue()).isEqualTo(expected);
 ```
@@ -300,7 +285,6 @@ assertThat(captor.getValue()).isEqualTo(expected);
 ```java
 when(mock.method(any())).thenThrow(new RuntimeException("Error"));
 
-// Or with doThrow for void methods
 doThrow(new RuntimeException("Error"))
     .when(mock)
     .voidMethod(any());
@@ -332,7 +316,6 @@ private PartyData createPartyData() {
     return partyData;
 }
 
-// Use var for builder patterns in tests
 private ContainerDto createTestContainer() {
     var container = GateInGateOutContainerDto.builder()
         .containerNumber("TEST123")
@@ -413,7 +396,6 @@ void fromName_shouldReturnPendingEV_whenNameMatches() {
             .isEqualTo(EnumClass.PENDING_EV);
 }
 
-// ... 20 more similar tests ...
 ```
 
 ### ✅ AFTER: Single parameterized test
@@ -424,13 +406,10 @@ void fromName_shouldReturnPendingEV_whenNameMatches() {
     "TECHNICAL_ERROR",
     "PENDING_EV",
     "CASE_CLOSURE_ACCEPT",
-    // ... all 23 values ...
 })
 void fromName_shouldReturnCorrectEnum_whenNameMatches(String enumName) {
-    // When
     var result = EnumClass.fromName(enumName);
 
-    // Then
     assertThat(result).isPresent()
             .get()
             .isEqualTo(EnumClass.valueOf(enumName));
@@ -452,13 +431,13 @@ Before presenting tests, verify:
 - [ ] Class under test initialized in `@BeforeEach`
 - [ ] Test names follow `method_should_when` pattern
 - [ ] **No `@DisplayName` annotations** — the method name is the explanation
-- [ ] Arrange / act / assert separated (Given/When/Then comments optional)
+- [ ] Arrange / act / assert separated by blank lines; **no comments**
 - [ ] **All non-reassignable variables use `var`** (essential)
 - [ ] AssertJ assertions (`assertThat`)
 - [ ] Mock interactions verified
 - [ ] Exception cases covered
 - [ ] Argument captors used where needed
-- [ ] No hardcoded values (use constants)
+- [ ] Repeated test values are `private static final` constants (URLs under test stay literal paths)
 - [ ] Helper methods for complex test data
 - [ ] **Parameterized tests** used for repetitive test structures
 - [ ] **Appropriate source** chosen (`@ValueSource`, `@CsvSource`, `@MethodSource`)

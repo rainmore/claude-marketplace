@@ -1,6 +1,6 @@
 ---
 name: java-unit-tests
-description: Write and review Java unit tests using JUnit 5, Mockito, and AssertJ. Use when creating tests, adding coverage, or reviewing test code. Test method names must be self-describing — @DisplayName is prohibited.
+description: Rules every Java unit test must follow — JUnit 5, Mockito, AssertJ, self-describing method_should_when names, no @DisplayName, and no comments (no Given/When/Then). Use when writing, editing or reviewing any test; java-test-generator builds on it to produce a whole test class.
 ---
 
 # Java Unit Tests
@@ -11,14 +11,18 @@ description: Write and review Java unit tests using JUnit 5, Mockito, and Assert
 `@DisplayName` string sitting next to a vague method name means the name has failed at its job,
 and the two drift apart the moment someone edits one and not the other.
 
+Wrong, the annotation carries meaning the name should have:
+
 ```java
-// Wrong — the annotation carries meaning the name should have
 @Test
 @DisplayName("should refuse approval and queue nothing when the gate-in EDI is missing")
 void approve_shouldRefuse() { }
+```
 
-// Right — the name carries it, and survives into stack traces, IDE runners, CI
-// output, --tests filters, and grep
+Right, the name carries it, and survives into stack traces, IDE runners, CI output, `--tests`
+filters, and grep:
+
+```java
 @Test
 void approve_shouldRefuseAndQueueNothing_whenGateInEdiIsBlank() { }
 ```
@@ -34,14 +38,26 @@ Older tests may still carry `@DisplayName`. Do not copy that style from neighbou
 ban overrides existing code. When you edit a test class, delete every `@DisplayName` in it, and if
 the annotation held meaning the method name lacks, move that meaning into the name first.
 
-## Test body layout
+## Test body layout — no comments
 
-Separate arrange, act and assert with blank lines.
-- `// Given` / `// When` / `// Then` comments are **optional**. Use them when a test's setup is
-  long enough that the phases aren't obvious; leave them out when blank lines already separate
-  arrange, act and assert. Never write an empty `// Given` just to have the set.
+Separate arrange, act and assert with one blank line each. **Never write comments in tests**: no
+`// Given` / `// When` / `// Then`, no `// Arrange`, no explanation of a stub or an assertion. If
+the phases aren't obvious without them, the setup is too long: move it into a well-named helper
+(`invoiceDueYesterday()`) or `@BeforeEach`. Existing Given/When/Then comments are legacy; remove
+them from any test you edit, the same as `@DisplayName`.
 
-### Name shape
+```java
+@Test
+void release_shouldFailTheRow_whenReleaseLimitIsReached() {
+    var row = rowReleasedTimes(2);
+
+    var released = service.release(row, 3);
+
+    assertThat(released.getStatus()).isEqualTo(QueueStatus.FAILED);
+}
+```
+
+## Name shape
 
 `methodUnderTest_shouldExpectedOutcome_whenCondition`
 

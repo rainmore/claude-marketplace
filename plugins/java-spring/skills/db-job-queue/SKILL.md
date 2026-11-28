@@ -115,19 +115,26 @@ public void runBatch() {
     if (!queueService.hasClaimableRow()) {
         return;
     }
-    try (var session = startSession()) {          // setup failure: touch no row, back off
-        for (var i = 0; i < batch.getSize(); i++) {
+    try (var session = startSession()) {
+        for (var i = 0; i < batch.size(); i++) {
             var row = queueService.claimNext();
-            if (row.isEmpty()) return;
+            if (row.isEmpty()) {
+                return;
+            }
             if (process(row.get(), session) == Outcome.RELEASED) {
-                queueService.release(row.get(), batch.getReleaseLimit());
-                return;                              // session is gone; end the batch
+                queueService.release(row.get(), batch.releaseLimit());
+                return;
             }
         }
     }
 }
 ```
 
+- `batch` is the nested group of the queue's `@ConfigurationProperties` record, and the
+  `@Scheduled` placeholder names that record's key (`app.queue.batch.fixed-delay`), never an
+  environment variable. See `spring-boot-configuration`.
+- If `startSession()` fails, no row has been touched; a `RELEASED` outcome means the session is
+  gone, so the batch ends.
 - `fixedDelay`, not `fixedRate`: the interval runs from the end of the previous batch, so batches
   never overlap. Keep the default single scheduler thread.
 - If setup fails, no row is claimed. Record the failure (stage, message, screenshot) in a health
@@ -142,7 +149,7 @@ public class InvoiceDeliverySource extends AbstractMessageSource<InvoiceDelivery
     @Override
     @Transactional
     protected @Nullable Object doReceive() {
-        return queueService.claimNext().orElse(null);     // null = nothing this poll
+        return queueService.claimNext().orElse(null);
     }
 
     @Override
@@ -152,7 +159,7 @@ public class InvoiceDeliverySource extends AbstractMessageSource<InvoiceDelivery
 }
 ```
 
-Configure `PollerMetadata` with a `PeriodicTrigger` (`setFixedRate(false)`) and
+Returning `null` tells the poller there was nothing to claim this time. Configure `PollerMetadata` with a `PeriodicTrigger` (`setFixedRate(false)`) and
 `maxMessagesPerPoll` from `@ConfigurationProperties`, feeding a `DirectChannel` consumed by a
 `@ServiceActivator` that marks the row `COMPLETED` or `FAILED` in a `finally`.
 
@@ -168,7 +175,8 @@ the failure.
 - Inside that transaction, call methods that **return** an outcome rather than throw.
 - Record failures in a separate transaction (`REQUIRES_NEW`, or after the main one ends), or let
   the whole thing roll back on purpose so the row stays claimable and the next poll retries it.
-  Write a comment saying which you chose.
+  Make the choice visible in the method name (`recordFailureInNewTransaction`,
+  `processOrRollBackForRetry`), not in a comment.
 - `@Transactional` on a `protected` method works with CGLIB proxies (Spring 6+), but not on
   `private` methods or self-calls.
 

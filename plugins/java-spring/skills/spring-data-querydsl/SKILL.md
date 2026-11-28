@@ -60,8 +60,7 @@ public class InvoiceSpecification extends BaseSpecification<Invoice, Long> {
         return INVOICE.customer.id.eq(customerId);
     }
 
-    /** Overlap of half-open ranges [from, to); a null `to` is open-ended. */
-    public BooleanExpression overlapsCondition(LocalDate from, @Nullable LocalDate to) {
+    public BooleanExpression overlapsHalfOpenCondition(LocalDate from, @Nullable LocalDate to) {
         var condition = INVOICE.effectiveTo.isNull().or(INVOICE.effectiveTo.after(from));
         return to == null ? condition : condition.and(INVOICE.effectiveFrom.before(to));
     }
@@ -72,8 +71,8 @@ public class InvoiceSpecification extends BaseSpecification<Invoice, Long> {
   every read from `actualCondition()` so archived rows never leak into results.
 - Name methods `<what>Condition`. Compose with `.and()` / `.or()` in the Specification, not in the
   service, when the combination has a business name.
-- Write the rule as a comment when it is not obvious from the expression (interval overlap,
-  inclusive vs. exclusive bounds).
+- When the rule isn't obvious from the expression (interval overlap, inclusive vs. exclusive
+  bounds), put it in the method name (`overlapsHalfOpenCondition`), never in a comment.
 
 ## 3. Service usage
 
@@ -105,7 +104,6 @@ public InvoiceDto findOne(Long id) {
 When the query needs PostgreSQL features (`FOR UPDATE SKIP LOCKED`, `RETURNING`, `jsonb`, CTEs):
 
 ```java
-/** Native SQL on {@code invoice}. Kept apart so integration tests run it as-is. */
 final class InvoiceSql {
 
     static final String CLAIM_DUE = """
@@ -124,6 +122,7 @@ final class InvoiceSql {
 
 ```java
 public interface InvoiceRepositoryCustom {
+
     List<ClaimedInvoice> claimDue(LocalDateTime now, int size);
 }
 
@@ -141,7 +140,7 @@ public class InvoiceRepositoryImpl implements InvoiceRepositoryCustom {
         return rows.stream()
             .map(row -> (Object[]) row)
             .map(row -> new ClaimedInvoice(((Number) row[0]).longValue(), toLocalDateTime(row[1])))
-            .sorted(Comparator.comparing(ClaimedInvoice::dueAt))   // RETURNING does not keep order
+            .sorted(Comparator.comparing(ClaimedInvoice::dueAt))
             .toList();
     }
 }
@@ -154,6 +153,7 @@ public class InvoiceRepositoryImpl implements InvoiceRepositoryCustom {
 - `InvoiceRepository extends BaseRepository<Invoice, Long>, InvoiceRepositoryCustom`.
 - Map result rows into a `record`. Numbers come back as `Number` — convert with `.longValue()`,
   never cast to `Long`. Timestamps may arrive as `java.sql.Timestamp`.
+- Sort the mapped rows in Java: `RETURNING` does not keep the subquery's order.
 - Short-circuit empty `IN (:ids)` collections before executing.
 
 ## 5. Entities

@@ -1,7 +1,6 @@
 ---
 name: mapstruct-generator
 description: Generate MapStruct mappers between DTOs with proper annotations, named qualifiers, custom mappings, and null handling. Use when asked to create a mapper, convert between types, or transform DTOs.
-disable-model-invocation: false
 ---
 
 # MapStruct Mapper Generator
@@ -29,7 +28,7 @@ Before generating:
 ### 2. Basic Mapper Template
 
 ```java
-package com.macquarie.bfs.integration.trust.originations.workflow.mapper.[domain];
+package com.example.app.[feature].service.dto;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -38,6 +37,7 @@ import org.mapstruct.Named;
 
 @Mapper(componentModel = ComponentModel.SPRING)
 public interface [Name]Mapper {
+
     @Mapping(target = "targetField", source = "sourceField")
     TargetType toTargetType(SourceType source);
 }
@@ -62,13 +62,10 @@ public interface [Name]Mapper {
 
 #### Pattern 1: Direct Mapping (Same Names)
 
-Fields with same name map automatically (no annotation needed):
+Fields with the same name and a compatible type on both sides (`name`, `email`, `age`) map
+automatically, with no annotation:
 
 ```java
-// Source: { name, email, age }
-// Target: { name, email, age }
-
-// Automatic mapping - no @Mapping needed
 TargetDto toDto(SourceDto source);
 ```
 
@@ -156,7 +153,6 @@ public interface UserMapper {
 #### Simple Enum Mapping (Same Values)
 
 ```java
-// Automatic if enum values match
 TargetEnum toTargetEnum(SourceEnum source);
 ```
 
@@ -193,13 +189,10 @@ TargetTaxEnum mapTaxEnum(SourceTaxEnum source);
 ### 6. Collection Mapping
 
 ```java
-// List mapping
 List<TargetDto> toDtoList(List<SourceDto> sources);
 
-// Set mapping
 Set<TargetDto> toDtoSet(Set<SourceDto> sources);
 
-// Map mapping
 @MapMapping(valueDateFormat = "dd.MM.yyyy")
 Map<String, TargetDto> toDtoMap(Map<String, SourceDto> sources);
 ```
@@ -215,12 +208,13 @@ TargetDto toDto(Source1 source1, Source2 source2, Source3 source3);
 
 ### 8. Using Other Mappers
 
-When mapping nested objects that have their own mappers:
+When nested objects have their own mappers, list them in `uses`; MapStruct calls them for the
+matching nested types:
 
 ```java
 @Mapper(componentModel = ComponentModel.SPRING, uses = {AddressMapper.class, PhoneMapper.class})
 public interface UserMapper {
-    // AddressMapper and PhoneMapper will be used automatically for nested objects
+
     @Mapping(target = "homeAddress", source = "address")
     @Mapping(target = "primaryPhone", source = "phone")
     UserDto toDto(User user);
@@ -243,13 +237,15 @@ default String formatDisplayName(User user) {
 
 ### 10. Null Handling Strategies
 
+With `IGNORE`, a `null` source property leaves the target's value unchanged:
+
 ```java
 @Mapper(
     componentModel = ComponentModel.SPRING,
     nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE
 )
 public interface UpdateMapper {
-    // Null source properties won't overwrite target
+
     void updateEntity(@MappingTarget EntityType target, DtoType source);
 }
 ```
@@ -261,27 +257,24 @@ For updating existing objects:
 ```java
 import org.mapstruct.MappingTarget;
 
-@Mapping(target = "id", ignore = true)  // Don't update ID
-@Mapping(target = "createdDate", ignore = true)  // Don't update creation date
+@Mapping(target = "id", ignore = true)
+@Mapping(target = "createdDate", ignore = true)
 void updateEntityFromDto(@MappingTarget Entity target, Dto source);
 ```
 
 ### 12. Complex Example
 
 ```java
-package com.macquarie.bfs.integration.trust.originations.workflow.mapper.cma;
+package com.example.app.account.service.dto;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants.ComponentModel;
 import org.mapstruct.Named;
 
-import com.macquarie.bfs.integration.trust.originations.workflow.dto.digital.CreateAccountReqType;
-import com.macquarie.bfs.integration.trust.originations.workflow.dto.digital.CreateAccountReqTypeTrustDetails;
-import com.macquarie.bfs.integration.trust.originations.workflow.dto.digital.TaxDetailsType;
-import com.macquarie.bfs.integration.trust.originations.workflow.generated.model.cma.CMAAccountSubType;
-import com.macquarie.bfs.integration.trust.originations.workflow.generated.model.cma.CMAAccountToCreate;
-import com.macquarie.bfs.integration.trust.originations.workflow.generated.model.cma.CMACreateCashAccountRequest;
+import com.example.app.account.client.cma.CMAAccountSubType;
+import com.example.app.account.client.cma.CMAAccountToCreate;
+import com.example.app.account.client.cma.CMACreateCashAccountRequest;
 
 @Mapper(componentModel = ComponentModel.SPRING)
 public interface CmaOriginationMapper {
@@ -348,13 +341,10 @@ class CmaOriginationMapperTest {
 
     @Test
     void toCmaRequest_shouldMapAllFields_whenValidInput() {
-        // Given
         var source = createSourceObject();
 
-        // When
         var result = mapper.toCmaRequest(source);
 
-        // Then
         assertThat(result)
                 .isNotNull()
                 .satisfies(r -> {
@@ -366,36 +356,28 @@ class CmaOriginationMapperTest {
 
     @Test
     void mapAccountSubType_shouldReturnSMSF_whenTrustTypeIsSMSF() {
-        // Given
         var trustDetails = new CreateAccountReqTypeTrustDetails();
         trustDetails.setTrustType(TrustTypeEnum.ATO_REGULATED_SELF_MANAGED_SUPERANNUATION_FUND);
 
-        // When
         var result = mapper.mapAccountSubType(trustDetails);
 
-        // Then
         assertThat(result).isEqualTo(CMAAccountSubType.SMSF);
     }
 
     @Test
     void mapAccountSubType_shouldReturnNull_whenTrustDetailsIsNull() {
-        // When
         var result = mapper.mapAccountSubType(null);
 
-        // Then
         assertThat(result).isNull();
     }
 
     @Test
     void mapAccountSubType_shouldReturnNull_whenTrustTypeIsNotSMSF() {
-        // Given
         var trustDetails = new CreateAccountReqTypeTrustDetails();
         trustDetails.setTrustType(TrustTypeEnum.OTHER);
 
-        // When
         var result = mapper.mapAccountSubType(trustDetails);
 
-        // Then
         assertThat(result).isNull();
     }
 }
@@ -403,22 +385,19 @@ class CmaOriginationMapperTest {
 
 ### 14. Package Structure
 
-Place mappers in appropriate package:
+A mapper lives in the `dto` package of the feature it serves, beside the DTOs it maps (see
+`java-spring-conventions` §10):
 
 ```
-com.macquarie.bfs.integration.trust.originations.workflow
-├── mapper/
-│   ├── cma/
-│   │   └── CmaOriginationMapper.java
-│   ├── mdm/
-│   │   └── MdmPartyMapper.java
-│   ├── digital/
-│   │   └── DigitalApplicationMapper.java
-│   └── pega/
-│       └── PegaEntityMapper.java
+com.example.app
+└── account/
+    └── service/
+        └── dto/
+            ├── CreateAccountReqType.java
+            └── CmaOriginationMapper.java
 ```
 
-Group mappers by target system or domain.
+Don't create a top-level `mapper` package grouped by target system.
 
 ## Generation Checklist
 

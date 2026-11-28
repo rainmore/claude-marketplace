@@ -1,13 +1,45 @@
 ---
 name: java-spring-conventions
-description: Java and Spring Boot coding conventions, patterns, and best practices for enterprise applications. Apply when writing or reviewing Java code, Spring components, MapStruct mappers, Temporal workflows, or unit tests.
+description: Java and Spring Boot coding conventions for enterprise applications — constructor injection, Lombok, validation, logging, exceptions, null safety, Temporal activities, package layout, naming, modern Java, configuration only through @ConfigurationProperties, and no comments in code. Apply when writing or reviewing any Java or Spring code; it points to the focused skills for tests, mappers, configuration and data access.
 ---
 
 # Java & Spring Boot Coding Conventions
 
-Apply these conventions when writing Java code for Spring Boot enterprise applications.
+Apply these conventions when writing Java code for Spring Boot enterprise applications. Focused
+skills in this plugin go deeper and win where they say more:
 
-## 1. Class Structure & Annotations
+| Topic | Skill |
+| --- | --- |
+| Configuration, properties, time, records vs POJOs, migrations | `spring-boot-configuration` |
+| Where static logic and constants go | `java-code-placement` |
+| Unit test rules / generating a test class | `java-unit-tests` / `java-test-generator` |
+| MapStruct mappers | `mapstruct-generator` |
+| Repositories, QueryDSL, native SQL | `spring-data-querydsl` |
+| Integration and controller tests | `spring-integration-tests` |
+| Database-backed queues and workers | `db-job-queue` |
+
+## 1. No comments
+
+**Code explains itself. Never add comments**: no `//` line comments, no `/* */` blocks, no Javadoc,
+no `// Given` / `// When` / `// Then`, no `TODO`, no commented-out code, and no comments in YAML,
+properties or SQL files either.
+
+When you feel a comment is needed, change the code instead:
+
+| You want to say... | Do |
+| --- | --- |
+| what a block does | extract it into a method whose name says it |
+| what a value means | name the variable, constant or record component after it |
+| why a condition is there | name the condition: `isPastGracePeriod(invoice)`, `overlapsHalfOpenCondition(...)` |
+| which of two approaches was chosen | make the choice visible in a name: `recordFailureInNewTransaction(...)` |
+| what a parameter must be | a type (`Duration`, a record, an enum) or a validation annotation |
+| what a property does | the README configuration table (see `spring-boot-configuration`) |
+
+Existing comments are left alone unless your change makes one wrong; then delete it rather than
+rewriting it. In tests, `java-unit-tests` goes further: remove Given/When/Then comments
+from any test you edit.
+
+## 2. Class Structure & Annotations
 
 ### Component Annotations
 - **Always use constructor injection** with `@RequiredArgsConstructor` and `final` fields
@@ -19,15 +51,13 @@ Apply these conventions when writing Java code for Spring Boot enterprise applic
 
 ### Lombok Annotations (Standard Pattern)
 ```java
-@Slf4j                    // For logging (use log.info(), log.error(), etc.)
-@Component                // Or @Service, @RestController, etc.
-@RequiredArgsConstructor  // Constructor injection for final fields
-public class MyService {
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class InvoiceService {
 
-    private final DependencyOne dependencyOne;
-    private final DependencyTwo dependencyTwo;
-
-    // Methods here
+    private final InvoiceRepository invoiceRepository;
+    private final InvoiceDeliveryProperties invoiceDeliveryProperties;
 }
 ```
 
@@ -36,29 +66,19 @@ public class MyService {
 - `@Data` on entities or DTOs with complex logic (use specific annotations instead)
 
 ### MapStruct Mappers
-```java
-@Mapper(componentModel = ComponentModel.SPRING)
-public interface MyMapper {
-    @Mapping(target = "targetField", source = "sourceField")
-    @Mapping(target = "complexField", source = "source", qualifiedByName = "mapComplexField")
-    TargetDto toTargetDto(SourceDto source);
+`@Mapper(componentModel = ComponentModel.SPRING)`, injected as a bean, no `INSTANCE` field. The full
+rules are in `mapstruct-generator`.
 
-    @Named("mapComplexField")
-    default ComplexType mapComplexField(SourceType source) {
-        // Custom mapping logic
-        return result;
-    }
-}
-```
+## 3. Configuration
 
-**Conventions:**
-- Use `componentModel = ComponentModel.SPRING` to enable dependency injection
-- No `INSTANCE` field: inject the mapper; tests use `Mappers.getMapper(...)`
-- Use `@Named` for custom mapping methods
-- Prefix custom mapping method names with qualifier name (e.g., "map", "convert", "transform")
-- Use `qualifiedByName` to reference custom mapping methods
+- Read configuration **only** through an injected `@ConfigurationProperties` record. Never `@Value`,
+  `Environment.getProperty`, `System.getenv` or `System.getProperty`.
+- Environment variables appear only in `application.{yml,properties}`, never in Java or tests.
+- Each record owns one prefix, and its keys form one grouped block in the YAML.
 
-## 2. Validation
+Details and examples: `spring-boot-configuration`.
+
+## 4. Validation
 
 ### Parameter Validation
 - Use Jakarta validation annotations on method parameters:
@@ -72,7 +92,7 @@ public PartyData processData(
         @NotNull final PartyData partyData,
         @Valid final CreateAccountReqType createAccountReqType
 ) {
-    // Method implementation
+    ...
 }
 ```
 
@@ -82,23 +102,18 @@ public PartyData processData(
   - Method parameters when appropriate for clarity
   - Local variables that won't be reassigned
 
-## 3. Logging
+## 5. Logging
 
 ### SLF4J with Lombok
 ```java
 @Slf4j
-public class MyService {
+@Service
+public class RequestService {
 
     public void processRequest(String requestId) {
         log.info("Processing request: {}", requestId);
-
-        try {
-            // Business logic
-            log.debug("Request {} processed successfully", requestId);
-        } catch (Exception e) {
-            log.error("Failed to process request: {}", requestId, e);
-            throw e;
-        }
+        handle(requestId);
+        log.debug("Request {} processed successfully", requestId);
     }
 }
 ```
@@ -113,62 +128,45 @@ public class MyService {
 - Include exception as last parameter: `log.error("Message", exception)`
 - Never log sensitive data (passwords, tokens, PII)
 
-## 4. Exception Handling
+## 6. Exception Handling
 
 ### Specific Exceptions
 - **Never catch generic `Exception`** unless at application boundary (controllers, workers)
 - Create specific exception types for business errors
 - Let Spring handle exception translation when possible
 
+Catch the specific type and wrap it with context:
+
 ```java
-// Good
 try {
     repository.save(entity);
 } catch (DataAccessException e) {
-    log.error("Failed to save entity: {}", entity.getId(), e);
-    throw new EntityPersistenceException("Could not save entity", e);
-}
-
-// Avoid
-try {
-    repository.save(entity);
-} catch (Exception e) {  // Too broad
-    // ...
+    throw new EntityPersistenceException("Could not save entity %d".formatted(entity.getId()), e);
 }
 ```
+
+Not `catch (Exception e)` around the same call: it also swallows programming errors.
 
 ### Exception Propagation
 - Throw exceptions for exceptional conditions
 - Use custom exceptions that extend `RuntimeException` for business errors
 - Include context in exception messages
 - Always include the cause when wrapping exceptions
+- Either log or rethrow, never both
 
-## 5. Null Safety
+## 7. Null Safety
 
 ### Use Optional for Potential Absence
+Return `Optional` when a value may not exist, and resolve it at the caller:
+
 ```java
-// Return Optional when value may not exist
-public Optional<User> findUserById(String id) {
+public Optional<User> findOneUser(String id) {
     return userRepository.findById(id);
 }
 
-// Use it
-userService.findUserById(id)
+userService.findOneUser(id)
     .map(this::transform)
     .orElseThrow(() -> new UserNotFoundException(id));
-```
-
-### Default Methods in Interfaces/Mappers
-```java
-@Named("mapAccountSubType")
-default CMAAccountSubType mapAccountSubType(CreateAccountReqTypeTrustDetails trustDetails) {
-    if (trustDetails == null) {
-        return null;  // Explicit null handling
-    }
-    return TrustTypeEnum.SMSF.equals(trustDetails.getTrustType())
-        ? CMAAccountSubType.SMSF
-        : null;
-}
 ```
 
 **Conventions:**
@@ -176,29 +174,25 @@ default CMAAccountSubType mapAccountSubType(CreateAccountReqTypeTrustDetails tru
 - Use `Optional` for return values that may be absent
 - Use `@NotNull` validation to prevent null parameters
 - Consider using `Objects.requireNonNull()` for critical null checks
+- MapStruct `default` methods return `null` for a `null` input; that is MapStruct's own convention
 
-## 6. Temporal Workflow Activities
+## 8. Temporal Workflow Activities
 
 ### Activity Implementation
 ```java
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ActivityImpl(taskQueues = "${config.path.to.task-queue-name}")
-public class MyActivityImpl implements MyActivity {
+@ActivityImpl(taskQueues = "${account-origination.temporal.task-queue}")
+public class CreateAccountActivityImpl implements CreateAccountActivity {
 
-    private final ServiceDependency service;
+    private final AccountService accountService;
 
     @Override
-    public ResultType performActivity(
-            @NotNull final InputType input
-    ) {
-        log.info("Starting activity for: {}", input.getId());
-
-        // Activity logic
-        var result = service.process(input);
-
-        log.info("Activity completed for: {}", input.getId());
+    public AccountResult createAccount(@NotNull final AccountRequest request) {
+        log.info("Starting activity for: {}", request.id());
+        var result = accountService.create(request);
+        log.info("Activity completed for: {}", request.id());
         return result;
     }
 }
@@ -206,138 +200,20 @@ public class MyActivityImpl implements MyActivity {
 
 **Conventions:**
 - Implement activity interfaces
-- Use externalized configuration for task queue names
+- The task queue placeholder names a property key that a `@ConfigurationProperties` record binds
+  (`AccountOriginationProperties.Temporal.taskQueue`), never an environment variable
 - Log activity start/completion
 - Keep activities idempotent when possible
 - Use `@NotNull` validation on parameters
 
-## 7. Testing Best Practices
+## 9. Testing
 
-### Test Structure
-```java
-@ExtendWith(MockitoExtension.class)
-class MyServiceTest {
+Follow `java-unit-tests` for every test: `methodName_shouldOutcome_whenCondition` names, no
+`@DisplayName`, no comments (including `// Given` / `// When` / `// Then`), AssertJ assertions,
+Mockito for dependencies. Use `java-test-generator` to produce a whole test class, and
+`spring-integration-tests` for anything that needs a database or MockMvc.
 
-    @Mock
-    private DependencyOne dependencyOne;
-
-    @Mock
-    private DependencyTwo dependencyTwo;
-
-    @Captor
-    private ArgumentCaptor<SomeType> argumentCaptor;
-
-    private MyService service;
-
-    private static final String TEST_CONSTANT = "test-value";
-
-    @BeforeEach
-    void setUp() {
-        service = new MyService(dependencyOne, dependencyTwo);
-    }
-
-    @Test
-    void methodName_shouldExpectedBehavior_whenCondition() {
-        // Given
-        var input = createTestInput();
-        when(dependencyOne.someMethod(any())).thenReturn(expectedValue);
-
-        // When
-        var result = service.methodName(input);
-
-        // Then
-        assertThat(result)
-            .isNotNull()
-            .satisfies(r -> {
-                assertThat(r.getField()).isEqualTo(expectedValue);
-            });
-
-        verify(dependencyOne, times(1)).someMethod(any());
-    }
-}
-```
-
-### Testing Conventions
-
-**Test Method Naming:**
-- Pattern: `methodName_shouldExpectedBehavior_whenCondition`
-- Examples:
-  - `publishInProgressStatusMessage_shouldBuildEventAndPublish_whenInProgressStatus`
-  - `mapAccountSubType_shouldReturnSMSF_whenTrustTypeIsSMSF`
-  - `findUser_shouldThrowException_whenUserNotFound`
-- **Do not add `@DisplayName`.** A method name following this pattern is
-  already the explanation; a separate display string is redundant and drifts
-  out of sync with the method name over time. Existing `@DisplayName` is legacy:
-  remove it from any test file you edit. Put the effort into a name
-  that's descriptive on its own instead of adding an annotation on top of it.
-  ```java
-  // ❌ Don't
-  @Test
-  @DisplayName("should return the expected result when the input is valid")
-  void methodName_shouldReturnExpectedResult_whenValidInput() { ... }
-
-  // ✅ Do
-  @Test
-  void methodName_shouldReturnExpectedResult_whenValidInput() { ... }
-  ```
-
-**Test Organization:**
-- `// Given` / `// When` / `// Then` comments are **optional**. Use them when a test's setup is
-  long enough that the phases aren't obvious; leave them out when blank lines already separate
-  arrange, act and assert. Never write an empty `// Given` just to have the set.
-- Keep test data setup in `@BeforeEach` when shared across tests
-- Use static constants for test data values
-- One logical assertion per test (but can verify multiple aspects)
-
-**Mocking:**
-- Use `@Mock` for dependencies
-- Use `@Captor` for argument capture
-- Use `when(...).thenReturn(...)` for stubbing
-- Use `verify(...)` to assert interactions
-- Use `times(n)` to verify exact call count
-- Use `any()` matchers when exact values don't matter
-- Use `inOrder()` to verify method call order
-
-**Assertions (AssertJ):**
-```java
-// Basic assertions
-assertThat(result).isNotNull();
-assertThat(result).isEqualTo(expected);
-assertThat(result).isSameAs(sameObject);
-
-// Fluent chaining
-assertThat(result)
-    .isNotNull()
-    .satisfies(r -> {
-        assertThat(r.getField()).isEqualTo(value);
-        assertThat(r.getOther()).isNotEmpty();
-    });
-
-// Exception assertions
-assertThatThrownBy(() -> service.method())
-    .isInstanceOf(ExpectedException.class)
-    .hasMessage("Expected message")
-    .hasCauseInstanceOf(RootCause.class);
-
-// Collection assertions
-assertThat(list)
-    .isNotEmpty()
-    .hasSize(3)
-    .contains(element)
-    .extracting(Item::getName)
-    .containsExactly("name1", "name2", "name3");
-```
-
-**Test Coverage:**
-- Happy path (successful execution)
-- Edge cases (boundary conditions, empty inputs, etc.)
-- Error cases (exceptions, validation failures)
-- Null handling
-- Multiple invocations/state transitions
-- Order of operations (`inOrder()` verification)
-- Argument values passed to dependencies
-
-## 8. Code Organization
+## 10. Code Organization
 
 **Project conventions win.** If the repo has a naming skill (e.g. `<project>-naming-conventions`)
 or a naming section in `CLAUDE.md`, follow it over everything in this section. Otherwise, open the
@@ -348,11 +224,11 @@ Prefer feature-first, with layers inside each feature. **Package names are a sin
 term**: `controller`, `service`, `dto`, `util`, never `controllers`, `services`, `utils`.
 ```
 com.example.app
-├── config/                  # @Configuration, *Properties
+├── config/                  @Configuration, *Properties
 └── <feature>/
     ├── controller/
-    └── service/             # *Service, *Repository (+Custom/Impl/Sql), *Specification
-        └── dto/             # DTOs, mappers, validators for this feature
+    └── service/             *Service, *Repository (+Custom/Impl/Sql), *Specification
+        └── dto/             DTOs, mappers, validators for this feature
 ```
 Repositories live in the `service` package beside the services that use them, not in a separate
 `repository` package.
@@ -376,7 +252,7 @@ Repositories live in the `service` package beside the services that use them, no
   - Use `var` for local variables when type is obvious from right-hand side
   - Collections: plural names (`users`, `accounts`, `details`)
 
-## 9. Modern Java Patterns
+## 11. Modern Java Patterns
 
 ### Records vs POJOs
 
@@ -384,35 +260,22 @@ Default to `record` for new types: `@ConfigurationProperties`, SQL row and proje
 multi-value results, read-only view and REST DTOs, events, keys and value types. Use a Lombok POJO
 only for JPA entities, form-backing DTOs, MapStruct `@MappingTarget` targets, step-built or
 many-optional-field objects, and types that must extend a class. The full decision table is in
-`spring-boot-configuration` §4.
+`spring-boot-configuration` §5.
 
 ### Use `var` for Local Variables
-```java
-// Good - type is obvious from assignment
-var user = userRepository.findById(id);
-var result = service.processRequest(request);
+Use `var` when the type is obvious from the right-hand side: constructor calls, builders, and
+methods whose name states the return type.
 
-// Good - use var for non-reassignable variables (instead of explicit type)
+```java
+var user = userRepository.findById(id);
 var container = GateInGateOutContainerDto.builder()
     .containerNumber("ABC123")
     .containerType("40HQ")
     .build();
-
-var carrier = GateOutCarrierDto.builder()
-    .idOfTheMeansOfTransport("VESSEL_NAME")
-    .build();
-
-// Avoid - type is not obvious
-var data = getData();  // What type is this?
-
-// Never use for fields or parameters
 ```
 
-**When to use `var`:**
-- Local variables where the type is obvious from the right-hand side
-- Non-reassignable variables (single assignment)
-- Builder patterns and constructor calls
-- Method calls where return type is explicit
+Write the type when the right-hand side hides it: `ContainerSummary data = loader.load();`, not
+`var data = loader.load();`.
 
 **When NOT to use `var`:**
 - Fields (class/instance variables) - always use explicit type
@@ -421,30 +284,31 @@ var data = getData();  // What type is this?
 
 ### Stream API
 ```java
-// Use streams for collection operations
 var activeUsers = users.stream()
     .filter(User::isActive)
     .map(this::toDto)
-    .collect(Collectors.toList());
-
-// Use method references when possible
-.map(User::getName)          // Not: .map(u -> u.getName())
-.filter(Objects::nonNull)     // Not: .filter(obj -> obj != null)
+    .toList();
 ```
 
-### Switch Expressions (Java 14+)
+- Use `.toList()` (Java 16+), not `.collect(Collectors.toList())`
+- Use method references when possible: `.map(User::getName)`, `.filter(Objects::nonNull)`
+
+### Switch Expressions
 ```java
-// Modern switch expression
 return switch (status) {
     case PENDING -> "Processing";
     case COMPLETED -> "Done";
     case FAILED -> "Error";
-    default -> "Unknown";
 };
 ```
 
-## 10. Common Pitfalls to Avoid
+Over an enum, list every constant and leave out `default`, so the compiler reports a new constant
+that isn't handled.
 
+## 12. Common Pitfalls to Avoid
+
+- **Don't** add comments of any kind (section 1)
+- **Don't** use `@Value`, `Environment.getProperty` or `System.getenv`; inject a properties record
 - **Don't** use field injection (`@Autowired` on fields)
 - **Don't** catch generic `Exception` unless at application boundary
 - **Don't** return null - use `Optional` or empty collections
@@ -455,45 +319,15 @@ return switch (status) {
 - **Don't** create utility classes (`*Util`, `*Helper`, `@UtilityClass`) or public constants. See `java-code-placement` for where the logic or value goes instead
 - **Don't** use Hungarian notation or prefixes (`strName`, `mField`)
 
-## 11. Documentation
-
-### JavaDoc
-Add JavaDoc for:
-- Public APIs and interfaces
-- Complex business logic
-- Non-obvious behavior or side effects
-
-```java
-/**
- * Publishes a digital application event and updates the application status.
- *
- * @param requestHeaderData request context and correlation data
- * @param partyData party information including account request details
- * @param applicationStatus the status to publish and set on the account request
- * @return the updated PartyData with new application status
- * @throws DigitalEventPublishException if event publication fails
- */
-public PartyData publishInProgressStatusMessage(
-        @NotNull RequestHeaderData requestHeaderData,
-        @NotNull PartyData partyData,
-        @NotNull ApplicationStatus applicationStatus
-) {
-    // Implementation
-}
-```
-
-### Comments
-- Prefer self-documenting code over comments
-- Use comments to explain **why**, not **what**
-- Keep comments updated with code changes
-- Remove commented-out code (use version control instead)
-
 ---
 
 ## Summary Checklist
 
 When writing Java/Spring Boot code, ensure:
 
+- [ ] **No comments or Javadoc added** — names carry the meaning
+- [ ] Configuration read only through injected `@ConfigurationProperties` records; no `@Value`
+- [ ] Environment variables only in `application.{yml,properties}`
 - [ ] Using constructor injection with `@RequiredArgsConstructor` and `final` fields
 - [ ] Applied appropriate Spring stereotype annotations
 - [ ] Added `@Slf4j` for logging
@@ -501,13 +335,8 @@ When writing Java/Spring Boot code, ensure:
 - [ ] Validated method parameters with `@NotNull`/`@Valid`
 - [ ] Handled null cases explicitly or used `Optional`
 - [ ] Used specific exception types (not generic `Exception`)
-- [ ] **Used `var` for all non-reassignable local variables** (essential)
-- [ ] Named tests with pattern: `method_shouldBehavior_whenCondition`
-- [ ] **No `@DisplayName` annotations** — the method name is the explanation
-- [ ] Arrange / act / assert separated (Given/When/Then comments optional)
-- [ ] Used AssertJ for assertions (`assertThat`)
-- [ ] Verified mock interactions with appropriate matchers
-- [ ] Covered happy path, edge cases, and error scenarios in tests
+- [ ] **Used `var` for all non-reassignable local variables** where the type is obvious
+- [ ] Tests follow `java-unit-tests`
 - [ ] Followed package and naming conventions
 - [ ] Used MapStruct with `componentModel = SPRING` for mappings
 - [ ] Made Temporal activities idempotent when possible

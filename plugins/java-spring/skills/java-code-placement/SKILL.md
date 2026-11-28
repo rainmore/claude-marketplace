@@ -75,8 +75,8 @@ An annotation attribute in **another** class that needs a compile-time constant 
 example a Spring Integration channel name in `@ServiceActivator(inputChannel = ...)`). First try to
 move the two classes into one package and make the constant package-private. If they really live
 in different packages, a `public static final` on the class that **defines** the thing (the config
-class that declares the channel bean) is acceptable. Add a comment naming the annotation that
-needs it.
+class that declares the channel bean) is acceptable. Name it after what it is
+(`INVOICE_DELIVERY_CHANNEL`), with no comment; the annotation that uses it is one search away.
 
 ## 3. URIs for templates without public constants
 
@@ -90,7 +90,6 @@ public class InvoiceViewController extends BaseViewController {
     private static final String URI_EDIT = "/invoices/{id}";
     private static final String VIEW_LIST = "bulma/invoice/list";
 
-    /** The URIs this controller's templates link to. */
     public record Uris(String list, String add, String edit) {
     }
 
@@ -105,18 +104,18 @@ public class InvoiceViewController extends BaseViewController {
 ```
 
 ```html
-<!--/*@thymesVar id="uris" type="com.example.app.invoice.controller.InvoiceViewController.Uris"*/-->
 <a th:href="@{${uris.add}}">Add</a>
 <a th:href="@{${uris.edit}(id=${item.id})}">Edit</a>
 ```
 
-The constants stay private. The template gets a typed, documented record, and `@thymesVar` keeps IDE
-checking. Tests assert against literal paths (`get("/invoices")`).
+The constants stay private, and the template gets a typed record whose component names say what
+each URI is. Don't add a `@thymesVar` comment for IDE checking: no comments, in templates either. Tests assert against literal paths (`get("/invoices")`).
 
 ## 4. Enums instead of constant groups
 
 ```java
 public enum SettingAuthority implements GrantedAuthority {
+
     PRICING_ADMIN("settings.pricing.admin"),
     PRICING_READ("settings.pricing.read");
 

@@ -60,7 +60,6 @@ Run the exact production string from the `*Sql` class on the schema built by the
 Put the test in the **same package** as the `*Sql` class, so the package-private constants are visible:
 
 ```java
-/** Runs the delivery queue SQL against PostgreSQL, on the schema from the real db/021 migration. */
 class InvoiceDeliveryQueueSqlTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 20, 13, 0);
@@ -76,7 +75,6 @@ class InvoiceDeliveryQueueSqlTest {
         connection = openConnection();
         jdbc = new NamedParameterJdbcTemplate(new SingleConnectionDataSource(connection, true));
 
-        // Minimal stand-ins for tables the migration references, then the migration itself
         jdbc.getJdbcTemplate().execute("CREATE TABLE invoice (id BIGSERIAL PRIMARY KEY);");
         jdbc.getJdbcTemplate().execute(Files.readString(Path.of("../db/021_invoice_delivery_queue.sql")));
     }
