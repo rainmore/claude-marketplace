@@ -128,6 +128,7 @@ public record AppProperties(@DefaultValue("Australia/Sydney") ZoneId timeZone) {
 }
 
 @Configuration
+@RequiredArgsConstructor
 public class ClockConfig {
 
     @Bean

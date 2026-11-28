@@ -1,6 +1,6 @@
 ---
 name: spring-integration-tests
-description: Tests beyond plain unit tests for Spring apps — a separate Gradle integrationTest source set for Docker-backed tests, Testcontainers PostgreSQL started by hand, running the production *Sql constants and real migration scripts against it, standalone MockMvc controller tests, and pinning time with Clock.fixed. Use when testing native SQL, migrations, JSON columns, concurrency, controllers, or time-dependent logic. Avoid @SpringBootTest; build only the pieces the test needs.
+description: Tests beyond plain unit tests for Spring apps — a separate Gradle integrationTest source set for Docker-backed tests, Testcontainers PostgreSQL started by hand, running the production .sql query files and real migration scripts against it, standalone MockMvc controller tests, and pinning time with Clock.fixed. Use when testing native SQL, migrations, JSON columns, concurrency, controllers, or time-dependent logic. Avoid @SpringBootTest; build only the pieces the test needs.
 ---
 
 # Integration and Slice Tests
@@ -56,8 +56,9 @@ Run with `./gradlew :<module>:integrationTest`. Put a test here **only** if it n
 
 ## 3. Testing native SQL against PostgreSQL
 
-Run the exact production string from the `*Sql` class on the schema built by the real migration.
-Put the test in the **same package** as the `*Sql` class, so the package-private constants are visible:
+Run the exact production query file from `src/main/resources/sql/` on the schema built by the real
+migration. The `integrationTest` source set has the main output on its classpath, so the test reads
+the same resource the `*RepositoryImpl` does; nothing in production Java has to be visible to it:
 
 ```java
 class InvoiceDeliveryQueueSqlTest {
@@ -67,6 +68,7 @@ class InvoiceDeliveryQueueSqlTest {
     private static PostgreSQLContainer postgres;
     private static Connection connection;
     private static NamedParameterJdbcTemplate jdbc;
+    private static String claimDue;
 
     @BeforeAll
     static void startDatabase() throws Exception {
@@ -77,6 +79,7 @@ class InvoiceDeliveryQueueSqlTest {
 
         jdbc.getJdbcTemplate().execute("CREATE TABLE invoice (id BIGSERIAL PRIMARY KEY);");
         jdbc.getJdbcTemplate().execute(Files.readString(Path.of("../db/021_invoice_delivery_queue.sql")));
+        claimDue = new ClassPathResource("sql/invoice/claim-due.sql").getContentAsString(StandardCharsets.UTF_8);
     }
 
     @AfterAll
@@ -96,7 +99,7 @@ class InvoiceDeliveryQueueSqlTest {
         var second = insert(NOW.minusMinutes(20));
         var third = insert(NOW.minusMinutes(10));
 
-        var claimed = jdbc.queryForList(InvoiceDeliveryQueueSql.CLAIM_DUE, Map.of("now", NOW, "size", 2), Long.class);
+        var claimed = jdbc.queryForList(claimDue, Map.of("now", NOW, "size", 2), Long.class);
 
         assertThat(claimed).containsExactlyInAnyOrder(first, second);
         assertThat(statusOf(third)).isEqualTo("PENDING");
@@ -212,7 +215,8 @@ a fixed `/tmp` path.
 
 - [ ] No `@SpringBootTest`; only the needed pieces are constructed
 - [ ] PostgreSQL-specific SQL tested on Testcontainers in `src/integrationTest`, never H2
-- [ ] Production `*Sql` constants and real migration files are what the test executes
+- [ ] Production `.sql` query files and real migration files are what the test executes
+- [ ] Test classes, `@Test` and lifecycle methods have no modifier; fields and helpers are `private`
 - [ ] `SKIP LOCKED` claims have a two-connection concurrency test
 - [ ] Controllers tested with standalone MockMvc, allowed and forbidden paths
 - [ ] Time pinned with `Clock.fixed` in the application zone

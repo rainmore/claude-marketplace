@@ -57,6 +57,13 @@ void release_shouldFailTheRow_whenReleaseLimitIsReached() {
 }
 ```
 
+## Access modifiers
+
+Test classes and `@Test`, `@ParameterizedTest`, `@BeforeEach`, `@AfterEach`, `@BeforeAll` and
+`@AfterAll` methods have **no** modifier: JUnit 5 doesn't need `public`. Everything else is
+`private`: fields, constants, `@MethodSource` providers and helper methods. Nothing else in a test
+is package-private (see `java-spring-conventions` §2).
+
 ## Name shape
 
 `methodUnderTest_shouldExpectedOutcome_whenCondition`

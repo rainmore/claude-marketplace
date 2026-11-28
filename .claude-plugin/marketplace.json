@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Personal Claude Code plugin marketplace for team coding conventions and skills.",
-    "version": "1.0.0"
+    "version": "1.0.1"
   },
   "plugins": [
     {
       "name": "java-spring",
       "source": "./plugins/java-spring",
       "description": "Skills for Java and Spring development: conventions, unit and integration tests, QueryDSL data access, DB job queues, configuration, and MapStruct.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "development",
       "keywords": [
         "java",

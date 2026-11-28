@@ -1,6 +1,6 @@
 ---
 name: spring-data-querydsl
-description: Spring Data JPA + QueryDSL data-access conventions — repositories extending a QueryDSL-enabled base, query conditions kept in *Specification classes, soft delete by archiving, native SQL in *Sql constant classes behind *RepositoryCustom/*Impl, and JSON columns. Use when adding or changing an entity, repository, query, or native SQL in a project that uses QueryDSL. Never add JPQL @Query strings when a Specification condition will do.
+description: Spring Data JPA + QueryDSL data-access conventions — repositories extending a QueryDSL-enabled base, query conditions kept in *Specification classes, soft delete by archiving, native SQL in classpath .sql files run by *RepositoryCustom/*Impl, and JSON columns. Use when adding or changing an entity, repository, query, or native SQL in a project that uses QueryDSL. Never add JPQL @Query strings when a Specification condition will do.
 ---
 
 # Spring Data JPA + QueryDSL
@@ -15,8 +15,9 @@ extend those rather than the raw Spring Data interfaces.
 | `XSpecification` | `BooleanExpression` conditions and the default sort | persistence calls |
 | `XService` | `@Transactional` boundaries, combining conditions, mapping to DTOs | `Q*` paths built inline when a Specification method exists |
 
-All three, plus any `XRepositoryCustom` / `XRepositoryImpl` / `XSql`, live together in the
-feature's `service` package. There is no separate `repository` package.
+All three, plus any `XRepositoryCustom` / `XRepositoryImpl`, live together in the feature's
+`service` package. There is no separate `repository` package. Native SQL files live in
+`src/main/resources/sql/<feature>/`.
 
 Service lookups: `find*` returns a collection or page, `findOne*` a single item, and `get*` is only
 ever a property getter.
@@ -43,6 +44,7 @@ One `@Component` per entity, extending the base so every entity answers the same
 
 ```java
 @Component
+@RequiredArgsConstructor
 public class InvoiceSpecification extends BaseSpecification<Invoice, Long> {
 
     private static final QInvoice INVOICE = QInvoice.invoice;
@@ -103,22 +105,18 @@ public InvoiceDto findOne(Long id) {
 
 When the query needs PostgreSQL features (`FOR UPDATE SKIP LOCKED`, `RETURNING`, `jsonb`, CTEs):
 
-```java
-final class InvoiceSql {
+Each query is its own file under `src/main/resources/sql/<feature>/`, with named parameters:
 
-    static final String CLAIM_DUE = """
-        UPDATE invoice SET status = 'PROCESSING', processing_started_at = :now
-        WHERE id IN (
-          SELECT id FROM invoice WHERE status = 'PENDING' AND due_at <= :now
-          ORDER BY due_at, id LIMIT :size
-          FOR UPDATE SKIP LOCKED)
-        RETURNING id, due_at
-        """;
-
-    private InvoiceSql() {
-    }
-}
+```sql
+UPDATE invoice SET status = 'PROCESSING', processing_started_at = :now
+WHERE id IN (
+  SELECT id FROM invoice WHERE status = 'PENDING' AND due_at <= :now
+  ORDER BY due_at, id LIMIT :size
+  FOR UPDATE SKIP LOCKED)
+RETURNING id, due_at
 ```
+
+`src/main/resources/sql/invoice/claim-due.sql`
 
 ```java
 public interface InvoiceRepositoryCustom {
@@ -126,14 +124,16 @@ public interface InvoiceRepositoryCustom {
     List<ClaimedInvoice> claimDue(LocalDateTime now, int size);
 }
 
+@RequiredArgsConstructor
 public class InvoiceRepositoryImpl implements InvoiceRepositoryCustom {
 
-    @PersistenceContext
-    private EntityManager entityManager;
+    private static final String CLAIM_DUE = readSql("sql/invoice/claim-due.sql");
+
+    private final EntityManager entityManager;
 
     @Override
     public List<ClaimedInvoice> claimDue(LocalDateTime now, int size) {
-        List<?> rows = entityManager.createNativeQuery(InvoiceSql.CLAIM_DUE)
+        List<?> rows = entityManager.createNativeQuery(CLAIM_DUE)
             .setParameter("now", now)
             .setParameter("size", size)
             .getResultList();
@@ -143,13 +143,26 @@ public class InvoiceRepositoryImpl implements InvoiceRepositoryCustom {
             .sorted(Comparator.comparing(ClaimedInvoice::dueAt))
             .toList();
     }
+
+    private static String readSql(String path) {
+        try {
+            return new ClassPathResource(path).getContentAsString(StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read SQL resource " + path, e);
+        }
+    }
 }
 ```
 
-- SQL lives in a package-private `final` `*Sql` class of package-private `static final String`
-  text blocks with named parameters. The `*RepositoryImpl` and the integration test sit in the same
-  package, so both run exactly the same string without anything becoming `public` (see
-  `spring-integration-tests` and `java-code-placement`).
+- **SQL lives in resource files, never in Java constants.** One query per file, named after the
+  repository method (`claim-due.sql` for `claimDue`), in `src/main/resources/sql/<feature>/`.
+- The `*RepositoryImpl` reads each file once into a `private static final String`. A missing file
+  fails at class load, so the application doesn't start with a broken query. If several Impls need
+  `readSql`, move it to an injectable `SqlResourceReader` component rather than copying it (see
+  `java-code-placement`).
+- The integration test loads **the same file** from the classpath and runs it, so nothing in Java
+  has to be visible outside the Impl (see `spring-integration-tests`).
+- No SQL comments in the files; the file name and the method name say what the query is for.
 - `InvoiceRepository extends BaseRepository<Invoice, Long>, InvoiceRepositoryCustom`.
 - Map result rows into a `record`. Numbers come back as `Number` — convert with `.longValue()`,
   never cast to `Long`. Timestamps may arrive as `java.sql.Timestamp`.
@@ -196,5 +209,5 @@ public class Invoice extends ArchivableAuditableModel {
 - [ ] Every condition is a named method on the Specification
 - [ ] Reads start from `actualCondition()`; list reads get `defaultSort()` when unsorted
 - [ ] Missing id → not-found exception that names the right entity
-- [ ] Native SQL in a `*Sql` class, called from `*RepositoryCustom`/`*Impl`, covered by an integration test
+- [ ] Native SQL in a `src/main/resources/sql/<feature>/*.sql` file, run by `*RepositoryCustom`/`*Impl`, covered by an integration test that loads the same file
 - [ ] Entity uses `@Getter`/`@Setter`, extends the auditable base, archives instead of deleting

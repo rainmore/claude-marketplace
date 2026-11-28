@@ -39,10 +39,56 @@ Existing comments are left alone unless your change makes one wrong; then delete
 rewriting it. In tests, `java-unit-tests` goes further: remove Given/When/Then comments
 from any test you edit.
 
-## 2. Class Structure & Annotations
+## 2. Access modifiers — never package-private
+
+**Every declaration states its access**: each top-level and nested class, record, enum and
+interface, and each field, constructor (enum constructors included) and method is `public`,
+`protected` or `private`. Leaving the modifier out makes it package-private, which leaks it to the
+whole package, and that is never allowed.
+
+- Start from `private`; widen to `protected` for a subclass hook, to `public` only for the type's
+  real API.
+- Spring-called methods are `public`: `@Bean`, `@ModelAttribute`, `@Scheduled`, `@EventListener`,
+  handler methods.
+- **Tests are the exception for classes and test methods:** a test class and its `@Test`,
+  `@ParameterizedTest` and lifecycle methods (`@BeforeEach`, `@AfterAll`, ...) stay
+  package-private, as JUnit 5 intends. Everything else in a test (fields, constants, helpers,
+  `@MethodSource` providers) is `private`. See `java-unit-tests`.
+- Members of an `interface` are already `public` and can't be package-private; don't add a
+  redundant `public` to them. The interface itself still states `public`.
+- A test never relies on sharing a package with production code to reach something. It goes
+  through the public API, or reads the same resource file (native SQL, see `spring-data-querydsl`).
+
+## 3. Class Structure & Annotations
+
+### Constructors: always `@RequiredArgsConstructor`
+
+**Every Spring-managed class gets `@RequiredArgsConstructor`**, and its dependencies are
+`private final` fields. This covers every class annotated `@Component`, `@Service`, `@Repository`,
+`@Controller`, `@RestController`, `@Configuration`, `@ControllerAdvice`, `@RestControllerAdvice`,
+and any annotation meta-annotated with one of them (Temporal's `@ActivityImpl`, the project's own
+stereotypes), as well as Spring Data `*RepositoryImpl` classes.
+
+- **Never write the constructor by hand**, not even a one-line one. Adding a dependency is then a
+  single `private final` field.
+- Add it **even when the class has no dependencies yet** (a `@Configuration` with only `@Bean`
+  methods, a `@Component` Specification). The generated constructor is then a no-arg one, and the
+  first dependency needs no new code.
+- **No `@Autowired`** anywhere: not on fields, setters or constructors. A single constructor is
+  injected without it.
+- **No field or setter injection**, including `@PersistenceContext` and `@Resource` on fields:
+  inject `EntityManager` through the constructor as a `final` field like any other bean.
+- **`@AllArgsConstructor` is not a substitute**: it also takes non-final fields, so state can
+  become a constructor parameter by accident.
+- When a parameter needs an annotation (`@Qualifier`, `@Lazy`), add it to the field and let
+  Lombok copy it, by listing it once in the project's `lombok.config`:
+  `lombok.copyableAnnotations += org.springframework.beans.factory.annotation.Qualifier`.
+- **The only exception** is a class whose superclass constructor takes arguments, which Lombok
+  can't call (`super(...)`). Write that one constructor by hand. A no-arg superclass, such as
+  `AbstractMessageSource`, is not an exception.
+- Tests construct the class through the generated constructor: `new InvoiceService(repository, properties)`.
 
 ### Component Annotations
-- **Always use constructor injection** with `@RequiredArgsConstructor` and `final` fields
 - Use appropriate Spring stereotypes:
   - `@Component` for general Spring-managed beans
   - `@Service` for business logic services
@@ -69,7 +115,7 @@ public class InvoiceService {
 `@Mapper(componentModel = ComponentModel.SPRING)`, injected as a bean, no `INSTANCE` field. The full
 rules are in `mapstruct-generator`.
 
-## 3. Configuration
+## 4. Configuration
 
 - Read configuration **only** through an injected `@ConfigurationProperties` record. Never `@Value`,
   `Environment.getProperty`, `System.getenv` or `System.getProperty`.
@@ -78,7 +124,7 @@ rules are in `mapstruct-generator`.
 
 Details and examples: `spring-boot-configuration`.
 
-## 4. Validation
+## 5. Validation
 
 ### Parameter Validation
 - Use Jakarta validation annotations on method parameters:
@@ -102,12 +148,13 @@ public PartyData processData(
   - Method parameters when appropriate for clarity
   - Local variables that won't be reassigned
 
-## 5. Logging
+## 6. Logging
 
 ### SLF4J with Lombok
 ```java
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class RequestService {
 
     public void processRequest(String requestId) {
@@ -128,7 +175,7 @@ public class RequestService {
 - Include exception as last parameter: `log.error("Message", exception)`
 - Never log sensitive data (passwords, tokens, PII)
 
-## 6. Exception Handling
+## 7. Exception Handling
 
 ### Specific Exceptions
 - **Never catch generic `Exception`** unless at application boundary (controllers, workers)
@@ -154,7 +201,7 @@ Not `catch (Exception e)` around the same call: it also swallows programming err
 - Always include the cause when wrapping exceptions
 - Either log or rethrow, never both
 
-## 7. Null Safety
+## 8. Null Safety
 
 ### Use Optional for Potential Absence
 Return `Optional` when a value may not exist, and resolve it at the caller:
@@ -176,7 +223,7 @@ userService.findOneUser(id)
 - Consider using `Objects.requireNonNull()` for critical null checks
 - MapStruct `default` methods return `null` for a `null` input; that is MapStruct's own convention
 
-## 8. Temporal Workflow Activities
+## 9. Temporal Workflow Activities
 
 ### Activity Implementation
 ```java
@@ -206,14 +253,14 @@ public class CreateAccountActivityImpl implements CreateAccountActivity {
 - Keep activities idempotent when possible
 - Use `@NotNull` validation on parameters
 
-## 9. Testing
+## 10. Testing
 
 Follow `java-unit-tests` for every test: `methodName_shouldOutcome_whenCondition` names, no
 `@DisplayName`, no comments (including `// Given` / `// When` / `// Then`), AssertJ assertions,
 Mockito for dependencies. Use `java-test-generator` to produce a whole test class, and
 `spring-integration-tests` for anything that needs a database or MockMvc.
 
-## 10. Code Organization
+## 11. Code Organization
 
 **Project conventions win.** If the repo has a naming skill (e.g. `<project>-naming-conventions`)
 or a naming section in `CLAUDE.md`, follow it over everything in this section. Otherwise, open the
@@ -227,7 +274,7 @@ com.example.app
 ├── config/                  @Configuration, *Properties
 └── <feature>/
     ├── controller/
-    └── service/             *Service, *Repository (+Custom/Impl/Sql), *Specification
+    └── service/             *Service, *Repository (+Custom/Impl), *Specification
         └── dto/             DTOs, mappers, validators for this feature
 ```
 Repositories live in the `service` package beside the services that use them, not in a separate
@@ -252,7 +299,7 @@ Repositories live in the `service` package beside the services that use them, no
   - Use `var` for local variables when type is obvious from right-hand side
   - Collections: plural names (`users`, `accounts`, `details`)
 
-## 11. Modern Java Patterns
+## 12. Modern Java Patterns
 
 ### Records vs POJOs
 
@@ -305,11 +352,11 @@ return switch (status) {
 Over an enum, list every constant and leave out `default`, so the compiler reports a new constant
 that isn't handled.
 
-## 12. Common Pitfalls to Avoid
+## 13. Common Pitfalls to Avoid
 
 - **Don't** add comments of any kind (section 1)
 - **Don't** use `@Value`, `Environment.getProperty` or `System.getenv`; inject a properties record
-- **Don't** use field injection (`@Autowired` on fields)
+- **Don't** write a constructor in a Spring bean, or use `@Autowired`; use `@RequiredArgsConstructor` with `private final` fields
 - **Don't** catch generic `Exception` unless at application boundary
 - **Don't** return null - use `Optional` or empty collections
 - **Don't** use `@Data` on entities (can cause issues with lazy loading, circular references)
@@ -317,6 +364,7 @@ that isn't handled.
 - **Don't** swallow exceptions without logging
 - **Don't** use string concatenation for logging (`log.info("Value: " + value)`)
 - **Don't** create utility classes (`*Util`, `*Helper`, `@UtilityClass`) or public constants. See `java-code-placement` for where the logic or value goes instead
+- **Don't** leave out an access modifier; package-private is never used
 - **Don't** use Hungarian notation or prefixes (`strName`, `mField`)
 
 ---
@@ -326,9 +374,10 @@ that isn't handled.
 When writing Java/Spring Boot code, ensure:
 
 - [ ] **No comments or Javadoc added** — names carry the meaning
+- [ ] **Every class, field, constructor and method has `public`, `protected` or `private`** (except test classes and test/lifecycle methods)
 - [ ] Configuration read only through injected `@ConfigurationProperties` records; no `@Value`
 - [ ] Environment variables only in `application.{yml,properties}`
-- [ ] Using constructor injection with `@RequiredArgsConstructor` and `final` fields
+- [ ] **Every Spring bean class has `@RequiredArgsConstructor`**, `private final` dependencies, no hand-written constructor and no `@Autowired`
 - [ ] Applied appropriate Spring stereotype annotations
 - [ ] Added `@Slf4j` for logging
 - [ ] Using parameterized logging (not string concatenation)

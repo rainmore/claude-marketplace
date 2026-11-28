@@ -1,6 +1,6 @@
 {
   "name": "java-spring",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Skills for Java and Spring development: conventions, unit and integration tests, QueryDSL data access, DB job queues, configuration, and MapStruct.",
   "author": {
     "name": "Felix Rong"

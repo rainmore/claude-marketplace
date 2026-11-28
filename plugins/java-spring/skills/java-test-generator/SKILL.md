@@ -429,6 +429,7 @@ Before presenting tests, verify:
 - [ ] Uses `@ExtendWith(MockitoExtension.class)` for mocked tests
 - [ ] All dependencies are `@Mock`ed
 - [ ] Class under test initialized in `@BeforeEach`
+- [ ] Test class and test/lifecycle methods have no modifier; fields, providers and helpers are `private`
 - [ ] Test names follow `method_should_when` pattern
 - [ ] **No `@DisplayName` annotations** — the method name is the explanation
 - [ ] Arrange / act / assert separated by blank lines; **no comments**

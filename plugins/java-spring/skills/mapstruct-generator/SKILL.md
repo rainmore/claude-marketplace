@@ -386,7 +386,7 @@ class CmaOriginationMapperTest {
 ### 14. Package Structure
 
 A mapper lives in the `dto` package of the feature it serves, beside the DTOs it maps (see
-`java-spring-conventions` §10):
+`java-spring-conventions` §11):
 
 ```
 com.example.app

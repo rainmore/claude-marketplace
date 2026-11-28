@@ -34,7 +34,7 @@ that fits:
 
 ### Static methods that are allowed
 
-- `private static` helpers inside the class that uses them.
+- `private static` helpers inside the class that uses them (never package-private).
 - Static factories **on their own type**: `ReportDateRange.ofMonth(month)`, `ContainerNumber.parse(s)`,
   `RobotHealthDto.of(health, now)`.
 - `main`, and the compact constructor and factories of records.
@@ -47,13 +47,15 @@ call.
 
 ## 2. Public constants
 
-**Every constant starts as `private static final`.** Widen it only through the following table, and
-never to `public` just because another class "might need it".
+**Every constant is `private static final`.** There is no package-private level (see
+`java-spring-conventions` §2), and `public` is allowed only in the one case at the end of this section.
+When something outside the class seems to need the value, use the following table instead.
 
 | The value is... | Make it | Not |
 | --- | --- | --- |
 | used only in this class (including in its annotations, e.g. `@GetMapping(URI_LIST)`) | `private static final` | `public` |
-| needed by a same-package test or collaborator (native SQL in `*Sql`, message templates) | package-private `static final` (no modifier); keep the test in the same package | `public` |
+| native SQL a test must run too | a `.sql` file under `src/main/resources/sql/` (see `spring-data-querydsl`) | a constant shared with the test |
+| a message template a test wants to assert | `private`; the test asserts the produced message as a literal | a constant shared with the test |
 | one of a closed set (statuses, kinds, authorities, report columns, channels) | an `enum`, with any code or label as a field | `public static final String STATUS_PENDING` |
 | a setting someone might change (timeouts, sizes, formats, recipients, URLs of other systems) | a component of a `@ConfigurationProperties` record | a constant |
 | a value another class needs in order to *do something* | a method on the owner that does that thing (`View.redirect(uri, params)`, `invoice.isOverdue(clock)`) | exposing the value for the caller to use |
@@ -72,10 +74,9 @@ Also:
 ### The one unavoidable case
 
 An annotation attribute in **another** class that needs a compile-time constant from this one (for
-example a Spring Integration channel name in `@ServiceActivator(inputChannel = ...)`). First try to
-move the two classes into one package and make the constant package-private. If they really live
-in different packages, a `public static final` on the class that **defines** the thing (the config
-class that declares the channel bean) is acceptable. Name it after what it is
+example a Spring Integration channel name in `@ServiceActivator(inputChannel = ...)`). Then a
+`public static final` on the class that **defines** the thing (the config class that declares the
+channel bean) is acceptable. Name it after what it is
 (`INVOICE_DELIVERY_CHANNEL`), with no comment; the annotation that uses it is one search away.
 
 ## 3. URIs for templates without public constants
@@ -94,7 +95,7 @@ public class InvoiceViewController extends BaseViewController {
     }
 
     @ModelAttribute("uris")
-    Uris uris() {
+    public Uris uris() {
         return new Uris(URI_LIST, URI_ADD, URI_EDIT);
     }
 
@@ -121,7 +122,7 @@ public enum SettingAuthority implements GrantedAuthority {
 
     private final String authority;
 
-    SettingAuthority(String authority) {
+    private SettingAuthority(String authority) {
         this.authority = authority;
     }
 
@@ -144,6 +145,6 @@ New authorities always go in an enum, never in interface constants.
 - [ ] No new `*Util`/`*Utils`/`*Helper`, `@UtilityClass`, or all-static class
 - [ ] Each new static method is `private`, or a factory on its own type
 - [ ] Logic that needs the clock, config or beans lives in an injectable component
-- [ ] Each new constant is `private` or package-private; closed sets are enums; settings are properties
+- [ ] Each new constant is `private`; closed sets are enums; settings are properties; SQL is in resource files
 - [ ] No interface constants, no mutable or environment-dependent `static final` values, no `INSTANCE` fields
 - [ ] Templates get URIs from a model record; tests use literal paths

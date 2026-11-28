@@ -144,7 +144,10 @@ public void runBatch() {
 
 ```java
 @Component
+@RequiredArgsConstructor
 public class InvoiceDeliverySource extends AbstractMessageSource<InvoiceDeliveryQueue> {
+
+    private final InvoiceDeliveryQueueService queueService;
 
     @Override
     @Transactional
