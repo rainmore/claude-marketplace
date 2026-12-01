@@ -1,7 +1,7 @@
 {
   "name": "java-spring",
-  "version": "1.0.1",
-  "description": "Skills for Java and Spring development: conventions, unit and integration tests, QueryDSL data access, DB job queues, configuration, and MapStruct.",
+  "version": "1.1.0",
+  "description": "Skills for Java and Spring development: conventions, unit and integration tests, QueryDSL data access, DB job queues, configuration, MapStruct, and a multi-agent code review.",
   "author": {
     "name": "Felix Rong"
   },
@@ -13,6 +13,7 @@
     "testing",
     "querydsl",
     "postgresql",
-    "testcontainers"
+    "testcontainers",
+    "code-review"
   ]
 }
